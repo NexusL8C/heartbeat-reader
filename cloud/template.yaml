@@ -1,0 +1,479 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  VitalGuard Multi-Sensor Health Monitoring Cloud Stack (eu-central-1)
+  Replaces Firebase with AWS IoT Core, Cognito, API Gateway (HTTP + WebSocket),
+  Lambda, DynamoDB, S3, and SNS.
+
+Parameters:
+  DeviceId:
+    Type: String
+    Default: vitalguard-pi-01
+    Description: AWS IoT Core Thing name for the Raspberry Pi Zero 2 W
+  AlertNotificationEmail:
+    Type: String
+    Default: ""
+    Description: Optional email address subscribed to critical SNS emergency alerts
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 15
+    MemorySize: 256
+    Environment:
+      Variables:
+        USERS_TABLE: !Ref UsersTable
+        MEASUREMENTS_TABLE: !Ref MeasurementsTable
+        SESSIONS_TABLE: !Ref SessionsTable
+        ALERTS_TABLE: !Ref AlertsTable
+        CONNECTIONS_TABLE: !Ref WsConnectionsTable
+        ECG_BUCKET: !Ref EcgArchiveBucket
+        ALERTS_TOPIC_ARN: !Ref CriticalAlertsTopic
+        DEFAULT_DEVICE_ID: !Ref DeviceId
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # 1. Amazon Cognito (User Authentication)
+  # ---------------------------------------------------------------------------
+  VitalGuardUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "${AWS::StackName}-users"
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  VitalGuardUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub "${AWS::StackName}-mobile-web-client"
+      UserPoolId: !Ref VitalGuardUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  # ---------------------------------------------------------------------------
+  # 2. Amazon DynamoDB Tables (Serverless On-Demand)
+  # ---------------------------------------------------------------------------
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+
+  MeasurementsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: measuredAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: measuredAt
+          KeyType: RANGE
+
+  SessionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: sessionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: sessionId
+          KeyType: RANGE
+
+  AlertsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: alertTs
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: alertTs
+          KeyType: RANGE
+
+  WsConnectionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: connectionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: connectionId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  # ---------------------------------------------------------------------------
+  # 3. Amazon S3 Bucket (ECG Recordings & Clinical Export Archive)
+  # ---------------------------------------------------------------------------
+  EcgArchiveBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ["*"]
+            AllowedMethods: [GET, PUT]
+            AllowedOrigins: ["*"]
+            MaxAge: 3600
+
+  # ---------------------------------------------------------------------------
+  # 4. Amazon SNS (Critical Emergency Notifications)
+  # ---------------------------------------------------------------------------
+  CriticalAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${AWS::StackName}-critical-alerts"
+
+  # ---------------------------------------------------------------------------
+  # 5. Amazon API Gateway — HTTP REST API + WebSocket Live Stream API
+  # ---------------------------------------------------------------------------
+  VitalGuardHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - X-User-Id
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - PATCH
+          - DELETE
+          - OPTIONS
+      Auth:
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${VitalGuardUserPool}"
+              audience:
+                - !Ref VitalGuardUserPoolClient
+
+  VitalGuardWsApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "${AWS::StackName}-ws"
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: "$request.body.action"
+
+  WsConnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref VitalGuardWsApi
+      RouteKey: $connect
+      Target: !Sub "integrations/${WsIntegration}"
+
+  WsDisconnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref VitalGuardWsApi
+      RouteKey: $disconnect
+      Target: !Sub "integrations/${WsIntegration}"
+
+  WsDefaultRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref VitalGuardWsApi
+      RouteKey: $default
+      Target: !Sub "integrations/${WsIntegration}"
+
+  WsIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref VitalGuardWsApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WsHandlerFunction.Arn}/invocations"
+
+  WsStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref VitalGuardWsApi
+      StageName: prod
+      AutoDeploy: true
+
+  # ---------------------------------------------------------------------------
+  # 6. AWS Lambda Functions
+  # ---------------------------------------------------------------------------
+  ApiHandlerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/api_handler/
+      Handler: app.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref MeasurementsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SessionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AlertsTable
+        - S3CrudPolicy:
+            BucketName: !Ref EcgArchiveBucket
+        - Statement:
+            - Effect: Allow
+              Action:
+                - iot:UpdateThingShadow
+                - iot:GetThingShadow
+              Resource: !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:thing/*"
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /health
+            Method: GET
+        GetProfile:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /profile
+            Method: GET
+        PutProfile:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /profile
+            Method: PUT
+        GetMeasurements:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /measurements
+            Method: GET
+        PostMeasurement:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /measurements
+            Method: POST
+        DeleteMeasurement:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /measurements/{measuredAt}
+            Method: DELETE
+        GetThresholds:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /thresholds
+            Method: GET
+        PutThresholds:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /thresholds
+            Method: PUT
+        GetSessions:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /sessions
+            Method: GET
+        PostSession:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /sessions
+            Method: POST
+        GetSessionById:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /sessions/{sessionId}
+            Method: GET
+        GetAlerts:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /alerts
+            Method: GET
+        AckAlert:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /alerts/{alertTs}/ack
+            Method: PATCH
+        LatestTelemetry:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /telemetry/latest
+            Method: GET
+        BatchTelemetry:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /telemetry/batch
+            Method: POST
+
+  WsHandlerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/ws_handler/
+      Handler: app.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WsConnectionsTable
+
+  WsHandlerPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref WsHandlerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${VitalGuardWsApi}/*"
+
+  IotIngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/iot_ingest/
+      Handler: app.lambda_handler
+      Environment:
+        Variables:
+          WS_MANAGEMENT_ENDPOINT: !Sub "https://${VitalGuardWsApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AlertsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WsConnectionsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt CriticalAlertsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - execute-api:ManageConnections
+              Resource: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${VitalGuardWsApi}/prod/POST/@connections/*"
+
+  IotIngestPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref IotIngestFunction
+      Principal: iot.amazonaws.com
+
+  # ---------------------------------------------------------------------------
+  # 7. AWS IoT Core Thing, Policy & Topic Rules
+  # ---------------------------------------------------------------------------
+  VitalGuardThing:
+    Type: AWS::IoT::Thing
+    Properties:
+      ThingName: !Ref DeviceId
+
+  VitalGuardIotPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub "${AWS::StackName}-device-policy"
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - iot:Connect
+            Resource: !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/*"
+          - Effect: Allow
+            Action:
+              - iot:Publish
+              - iot:Receive
+            Resource:
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/vitals/*"
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/*/shadow/*"
+          - Effect: Allow
+            Action:
+              - iot:Subscribe
+            Resource:
+              - !Sub "arn:aws:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/*/shadow/*"
+
+  TelemetryTopicRule:
+    Type: AWS::IoT::TopicRule
+    Properties:
+      TopicRulePayload:
+        AwsIotSqlVersion: '2016-03-23'
+        Sql: "SELECT *, 'telemetry' AS _eventType FROM 'vitals/+/telemetry'"
+        Actions:
+          - Lambda:
+              FunctionArn: !GetAtt IotIngestFunction.Arn
+
+  EcgTopicRule:
+    Type: AWS::IoT::TopicRule
+    Properties:
+      TopicRulePayload:
+        AwsIotSqlVersion: '2016-03-23'
+        Sql: "SELECT *, 'ecg' AS _eventType FROM 'vitals/+/ecg'"
+        Actions:
+          - Lambda:
+              FunctionArn: !GetAtt IotIngestFunction.Arn
+
+  AlertsTopicRule:
+    Type: AWS::IoT::TopicRule
+    Properties:
+      TopicRulePayload:
+        AwsIotSqlVersion: '2016-03-23'
+        Sql: "SELECT *, 'alert' AS _eventType FROM 'vitals/+/alerts'"
+        Actions:
+          - Lambda:
+              FunctionArn: !GetAtt IotIngestFunction.Arn
+
+Outputs:
+  HttpApiUrl:
+    Description: HTTPS REST API URL for Mobile App & Web Dashboard
+    Value: !Sub "https://${VitalGuardHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  WebSocketUrl:
+    Description: WSS WebSocket URL for real-time vitals & ECG streaming
+    Value: !Sub "wss://${VitalGuardWsApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+  CognitoUserPoolId:
+    Description: Amazon Cognito User Pool ID
+    Value: !Ref VitalGuardUserPool
+  CognitoClientId:
+    Description: Amazon Cognito App Client ID
+    Value: !Ref VitalGuardUserPoolClient
+  EcgBucketName:
+    Description: S3 Bucket for raw ECG sessions and reports
+    Value: !Ref EcgArchiveBucket
+  IotThingName:
+    Description: AWS IoT Core Thing Name
+    Value: !Ref VitalGuardThing

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VitalGuard — AWS Cloud Live Vitals & ECG Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>VitalGuard Cloud Monitor</h1>
+      <p>Raspberry Pi Zero 2 W · MAX30100 · AD8232/ADS1115 · MLX90614 · MPU-6500 · AWS IoT</p>
+    </div>
+    <div class="conn-controls">
+      <input id="wsUrlInput" type="text" placeholder="ws://localhost:8000/ws or wss://..." />
+      <button id="connectBtn" class="btn">Connect</button>
+      <button id="printBtn" class="btn secondary">Print Report</button>
+      <span class="status-pill"><span id="statusDot" class="dot"></span><span id="statusText">Disconnected</span></span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="alert-banner">CRITICAL ALERT ACTIVE</div>
+
+    <section class="vitals-grid">
+      <div id="card-hr" class="card">
+        <div class="card-label">Heart Rate (PPG + ECG)</div>
+        <div id="val-bpm" class="card-value" style="color: var(--rose);">--</div>
+        <div id="sub-bpm" class="card-sub">BPM · HRV -- ms</div>
+      </div>
+      <div id="card-spo2" class="card">
+        <div class="card-label">Oxygen Saturation (SpO2)</div>
+        <div id="val-spo2" class="card-value" style="color: var(--sky);">--</div>
+        <div id="sub-spo2" class="card-sub">MAX30100 Pulse Oximeter</div>
+      </div>
+      <div id="card-temp" class="card">
+        <div class="card-label">Body Temperature (IR)</div>
+        <div id="val-temp" class="card-value" style="color: var(--amber);">--</div>
+        <div id="sub-temp" class="card-sub">Ambient -- °C · MLX90614</div>
+      </div>
+      <div id="card-posture" class="card">
+        <div class="card-label">Posture & Fall Detection</div>
+        <div id="val-posture" class="card-value" style="color: var(--violet); font-size: 1.75rem;">--</div>
+        <div id="sub-posture" class="card-sub">MPU-6500 6-Axis IMU</div>
+      </div>
+    </section>
+
+    <section class="two-col">
+      <div class="card">
+        <div class="section-header">
+          <h2>Live Single-Lead ECG (AD8232 + ADS1115 @ 250 Hz)</h2>
+          <span id="ecg-status" class="card-sub">Waiting for stream...</span>
+        </div>
+        <canvas id="ecgCanvas" width="760" height="210"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <h2>Patient Body Profile (AWS Synced)</h2>
+          <button id="refreshCloudBtn" class="btn secondary" style="padding: 5px 10px;">Sync</button>
+        </div>
+        <div id="patient-name" style="font-weight: 800; font-size: 1.05rem;">Loading profile...</div>
+        <div id="patient-allergies" class="card-sub" style="margin-top: 2px;">Allergies: --</div>
+        <div class="profile-grid">
+          <div class="mini-tile"><div class="k">Height / Weight</div><div id="m-hw" class="v">--</div></div>
+          <div class="mini-tile"><div class="k">BMI</div><div id="m-bmi" class="v">--</div></div>
+          <div class="mini-tile"><div class="k">Waist / WHtR</div><div id="m-whtr" class="v">--</div></div>
+          <div class="mini-tile"><div class="k">Resting HR</div><div id="m-rhr" class="v">--</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="two-col">
+      <div class="card">
+        <div class="section-header">
+          <h2>Real-Time Heart Rate & SpO2 Trend</h2>
+          <span id="scenario-badge" class="card-sub">Mode: LIVE</span>
+        </div>
+        <canvas id="bpmChart" height="115"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <h2>Recent Clinical Alerts</h2>
+        </div>
+        <div style="max-height: 230px; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr><th>Time</th><th>Type</th><th>Severity</th><th>Details</th></tr>
+            </thead>
+            <tbody id="alertsBody">
+              <tr><td colspan="4" class="card-sub">No alerts recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

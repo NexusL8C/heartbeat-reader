@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Databases & local state
+*.db
+*.sqlite
+*.sqlite3
+
+# Secrets & certificates (NEVER commit!)
+serviceAccountKey.json
+*.pem
+*.crt
+*.key
+.env
+.env.local
+firmware/certs/*
+!firmware/certs/.gitkeep
+
+# AWS SAM
+.aws-sam/
+cloud/samconfig.local.toml
+
+# Node / React Native / Expo
+node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/.test-dist/
+mobile/android/
+mobile/ios/
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

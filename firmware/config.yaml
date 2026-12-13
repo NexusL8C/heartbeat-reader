@@ -1,0 +1,80 @@
+# VitalGuard Raspberry Pi Zero 2 W Configuration
+
+device_id: "vitalguard-pi-01"
+device_name: "VitalGuard-Pi"
+
+sensors:
+  max30100:
+    enabled: true
+    i2c_bus: 1
+    address: 0x57
+    sample_rate_hz: 100
+    finger_ir_threshold: 10000
+
+  ads1115_ecg:
+    enabled: true
+    i2c_bus: 1
+    address: 0x48
+    channel: 0                # A0 connected to AD8232 OUTPUT
+    sample_rate_hz: 250       # Supported: 128 or 250 SPS
+    pga_volts: 4.096          # Covers 0..3.3V AD8232 output swing
+    baseline_volts: 1.65      # AD8232 mid-supply reference
+    lo_plus_gpio: 17          # BCM GPIO 17 (Pin 11)
+    lo_minus_gpio: 27         # BCM GPIO 27 (Pin 13)
+    mains_notch_hz: 50.0      # 50 Hz (Europe/Romania)
+
+  mlx90614:
+    enabled: true
+    i2c_bus: 3                # Recommended: software I2C bus 3 (GPIO 23/24); or set 1 for i2c-1
+    address: 0x5A
+    sample_rate_hz: 1
+    skin_to_core_offset_c: 0.6  # Adjustable calibration offset in app settings
+
+  mpu6500:
+    enabled: true
+    i2c_bus: 1
+    address: 0x68             # AD0 tied to GND (0x69 if AD0 high)
+    sample_rate_hz: 50
+    accel_range_g: 16         # +-16g captures high-G fall impacts cleanly
+    gyro_range_dps: 500       # +-500 deg/s
+
+thresholds:
+  min_bpm: 50
+  max_bpm: 120
+  min_spo2: 92.0
+  low_temp_c: 35.0
+  high_temp_c: 38.0
+  anaphylaxis_bpm: 120
+  anaphylaxis_spo2: 92.0
+  fall_g_threshold: 2.5
+  temp_calibration_offset_c: 0.6
+
+transport:
+  ble:
+    enabled: false            # Set true on Raspberry Pi Zero 2 W with BlueZ + bless installed
+    service_uuid: "12340000-1234-5678-1234-56789abcdef0"
+    vitals_char_uuid: "12340001-1234-5678-1234-56789abcdef0"
+    ecg_char_uuid: "12340002-1234-5678-1234-56789abcdef0"
+    alert_char_uuid: "12340003-1234-5678-1234-56789abcdef0"
+    config_char_uuid: "12340004-1234-5678-1234-56789abcdef0"
+
+  local_ws:
+    enabled: true
+    host: "0.0.0.0"
+    port: 8765
+
+  cloud_bridge:
+    enabled: true             # Optional push into local_dev_server.py (port 8000) during local testing
+    ingest_url: "http://127.0.0.1:8000/internal/iot/ingest"
+
+  aws_iot:
+    enabled: false            # Enable once AWS IoT Core Thing + X.509 certs are downloaded
+    endpoint: ""              # e.g. "a1b2c3d4e5f6g7-ats.iot.eu-central-1.amazonaws.com"
+    port: 8883
+    root_ca: "certs/AmazonRootCA1.pem"
+    cert_file: "certs/device.pem.crt"
+    private_key: "certs/private.pem.key"
+
+offline_buffer:
+  db_path: "offline_queue.db"
+  max_records: 5000
