@@ -10,6 +10,7 @@ Run:
 
 from __future__ import annotations
 
+from collections import defaultdict, deque
 import hashlib
 import json
 import os
@@ -18,12 +19,14 @@ import sqlite3
 import threading
 import time
 import uuid
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Deque, Dict, List, Optional, Set
 
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+
+from ml.inference import VitalGuardAiEngine
 
 DB_PATH = os.environ.get("VITALGUARD_LOCAL_DB", os.path.join(os.path.dirname(__file__), "local_cloud.db"))
 
@@ -72,6 +75,12 @@ class LocalStore:
                     acknowledged INTEGER DEFAULT 0,
                     data_json TEXT NOT NULL,
                     PRIMARY KEY (user_id, alert_ts)
+                );
+                CREATE TABLE IF NOT EXISTS ai_predictions (
+                    user_id TEXT NOT NULL,
+                    analyzed_at TEXT NOT NULL,
+                    data_json TEXT NOT NULL,
+                    PRIMARY KEY (user_id, analyzed_at)
                 );
                 """
             )
@@ -266,6 +275,22 @@ class LocalStore:
             )
             self._conn.commit()
 
+    def put_ai_prediction(self, user_id: str, analyzed_at: str, data: Dict[str, Any]) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO ai_predictions (user_id, analyzed_at, data_json) VALUES (?, ?, ?)",
+                (user_id, analyzed_at, json.dumps(data)),
+            )
+            self._conn.commit()
+
+    def list_ai_predictions(self, user_id: str, limit: int = 25) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT data_json FROM ai_predictions WHERE user_id = ? ORDER BY analyzed_at DESC LIMIT ?",
+                (user_id, limit),
+            ).fetchall()
+        return [json.loads(r[0]) for r in rows]
+
     def register_user(self, email: str, password: str, full_name: str = "") -> Dict[str, Any]:
         user_id = f"user-{uuid.uuid4().hex[:10]}"
         pw_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
@@ -298,6 +323,12 @@ class LocalStore:
 
 
 store = LocalStore(DB_PATH)
+ai_engine = VitalGuardAiEngine()
+
+# Rolling live windows per user (fed by /internal/iot/ingest and /telemetry/batch)
+live_telemetry_windows: Dict[str, Deque[Dict[str, Any]]] = defaultdict(lambda: deque(maxlen=60))
+live_ecg_buffers: Dict[str, Deque[float]] = defaultdict(lambda: deque(maxlen=2500))
+live_leads_off: Dict[str, bool] = defaultdict(lambda: False)
 
 
 class ConnectionManager:
@@ -508,6 +539,8 @@ async def post_telemetry_batch(
     records = body.get("telemetry", [])
     alerts = body.get("alerts", [])
     if records:
+        for rec in records:
+            live_telemetry_windows[uid].append(rec)
         store.set_user_field(uid, "latest_telemetry_json", records[-1])
         await ws_manager.broadcast("telemetry", records[-1])
     for alert in alerts:
@@ -515,6 +548,53 @@ async def post_telemetry_batch(
         store.put_alert(uid, alert_ts, alert)
         await ws_manager.broadcast("alert", alert)
     return {"ingestedTelemetry": len(records), "ingestedAlerts": len(alerts)}
+
+
+@app.post("/ai/analyze")
+async def post_ai_analyze(
+    body: Dict[str, Any],
+    x_user_id: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    """Runs the full 3-layer hybrid AI pipeline (Risk + ECG Rhythm + Clinical Explainer)."""
+    uid = _resolve_user(x_user_id, authorization)
+    profile = body.get("profile") or store.get_user_field(uid, "profile_json")
+    meas_list = store.list_measurements(uid)
+    latest_measurement = body.get("latestMeasurement") or (meas_list[0] if meas_list else {})
+    recent_alerts = body.get("recentAlerts") or store.list_alerts(uid)
+
+    telemetry_window = body.get("telemetryWindow") or list(live_telemetry_windows[uid])
+    if not telemetry_window:
+        latest = store.get_user_field(uid, "latest_telemetry_json")
+        if latest:
+            telemetry_window = [latest]
+
+    ecg_samples = body.get("ecgSamplesMv")
+    if ecg_samples is None:
+        ecg_samples = list(live_ecg_buffers[uid])
+    ecg_sr = int(body.get("ecgSampleRateHz") or 250)
+    leads_off = bool(body.get("leadsOff", live_leads_off[uid]))
+
+    result = ai_engine.analyze(
+        telemetry_window=telemetry_window,
+        ecg_samples_mv=ecg_samples,
+        ecg_sample_rate_hz=ecg_sr,
+        leads_off=leads_off,
+        profile=profile,
+        latest_measurement=latest_measurement,
+        recent_alerts=recent_alerts,
+    )
+    store.put_ai_prediction(uid, result["analyzedAt"], result)
+    await ws_manager.broadcast("ai_insight", result)
+    return result
+
+
+@app.get("/ai/history")
+def get_ai_history(
+    x_user_id: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    return {"items": store.list_ai_predictions(_resolve_user(x_user_id, authorization))}
 
 
 @app.post("/internal/iot/ingest")
@@ -525,7 +605,12 @@ async def internal_iot_ingest(body: Dict[str, Any]) -> Dict[str, Any]:
     uid = str(data.get("userId", "demo-user"))
 
     if event_type == "telemetry":
+        live_telemetry_windows[uid].append(data)
         store.set_user_field(uid, "latest_telemetry_json", data)
+    elif event_type == "ecg":
+        live_leads_off[uid] = bool(data.get("leadsOff", False))
+        for sample in data.get("samplesMv") or []:
+            live_ecg_buffers[uid].append(float(sample))
     elif event_type == "alert":
         alert_ts = str(data.get("timestamp") or time.time())
         store.put_alert(uid, alert_ts, data)

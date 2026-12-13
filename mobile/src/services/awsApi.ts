@@ -1,4 +1,5 @@
 import {
+  AiAnalysisResult,
   AlertEvent,
   BodyMeasurement,
   MonitoringSession,
@@ -126,6 +127,29 @@ class AwsApiService {
       method: 'POST',
       body: JSON.stringify({ telemetry, alerts }),
     });
+  }
+
+  async analyzeWithAi(
+    cfg: CloudConfig,
+    payload: {
+      telemetryWindow: TelemetrySnapshot[];
+      ecgSamplesMv: number[];
+      ecgSampleRateHz?: number;
+      leadsOff?: boolean;
+      profile?: UserProfile;
+      latestMeasurement?: BodyMeasurement | null;
+      recentAlerts?: AlertEvent[];
+    }
+  ): Promise<AiAnalysisResult> {
+    return this.request<AiAnalysisResult>(cfg, '/ai/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getAiHistory(cfg: CloudConfig): Promise<AiAnalysisResult[]> {
+    const res = await this.request<{ items: AiAnalysisResult[] }>(cfg, '/ai/history');
+    return res.items || [];
   }
 }
 

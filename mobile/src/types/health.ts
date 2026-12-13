@@ -130,3 +130,39 @@ export interface BleDeviceInfo {
   name: string;
   rssi: number | null;
 }
+
+export type AiRiskLevel = 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
+
+export interface AiRiskPrediction {
+  riskScore: number; // 0..100
+  riskLevel: AiRiskLevel;
+  predictedCondition: string;
+  anomalyScore: number;
+  probabilities: Record<string, number>;
+  topFactors: string[];
+  modelBackend: string;
+  datasetSource?: string;
+}
+
+export interface AiEcgClassification {
+  rhythmClass: string; // NORMAL_SINUS, AFIB_IRREGULAR, PVC_ECTOPIC, NOISY_ARTIFACT, LEADS_OFF, INSUFFICIENT_DATA
+  confidence: number;  // 0..1
+  signalQuality: number; // 0..1
+  probabilities: Record<string, number>;
+  modelBackend: string;
+}
+
+export interface AiClinicalInsight {
+  headline: string;
+  summary: string;
+  recommendations: string[];
+  provider: string;
+}
+
+export interface AiAnalysisResult {
+  analyzedAt: string;
+  risk: AiRiskPrediction;
+  ecg: AiEcgClassification;
+  insight: AiClinicalInsight;
+  disclaimer: string;
+}

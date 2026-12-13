@@ -47,6 +47,8 @@ def test_aws_sam_template_has_valid_yaml_structure() -> None:
         "MeasurementsTable",
         "SessionsTable",
         "AlertsTable",
+        "AiPredictionsTable",
+        "AiInferenceFunction",
         "EcgArchiveBucket",
         "VitalGuardHttpApi",
         "VitalGuardWsApi",

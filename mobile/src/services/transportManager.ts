@@ -1,4 +1,12 @@
-import { AlertEvent, EcgChunk, SimulatorScenario, TelemetrySnapshot, ThresholdConfig, TransportMode } from '../types/health';
+import {
+  AiAnalysisResult,
+  AlertEvent,
+  EcgChunk,
+  SimulatorScenario,
+  TelemetrySnapshot,
+  ThresholdConfig,
+  TransportMode,
+} from '../types/health';
 import { useHealthStore } from '../store/useHealthStore';
 import { syntheticPqrstMv } from '../utils/ecgMath';
 import { awsApi, CloudConfig } from './awsApi';
@@ -95,6 +103,8 @@ class TransportManager {
             st.ingestEcgSamples(chunk.samplesMv || [], Boolean(chunk.leadsOff));
           } else if (msg.type === 'alert' && msg.data) {
             st.ingestAlert(msg.data as AlertEvent, false);
+          } else if (msg.type === 'ai_insight' && msg.data) {
+            st.setAiAnalysis(msg.data as AiAnalysisResult);
           }
         } catch {
           // skip malformed frames
@@ -190,12 +200,13 @@ class TransportManager {
   async pullCloudData(): Promise<boolean> {
     try {
       const cfg = this.getCloudConfig();
-      const [profile, measurements, thresholds, sessions, alerts] = await Promise.all([
+      const [profile, measurements, thresholds, sessions, alerts, aiHistory] = await Promise.all([
         awsApi.getProfile(cfg),
         awsApi.getMeasurements(cfg),
         awsApi.getThresholds(cfg),
         awsApi.getSessions(cfg),
         awsApi.getAlerts(cfg),
+        awsApi.getAiHistory(cfg).catch(() => []),
       ]);
 
       const st = useHealthStore.getState();
@@ -214,9 +225,115 @@ class TransportManager {
       if (alerts.length) {
         st.setAlerts(alerts);
       }
+      if (aiHistory.length) {
+        st.setAiHistory(aiHistory);
+      }
       return true;
     } catch {
       return false;
+    }
+  }
+
+  async runAiAnalysis(): Promise<AiAnalysisResult> {
+    const st = useHealthStore.getState();
+    st.setAiLoading(true);
+    const windowData =
+      st.recentTelemetryWindow.length > 0
+        ? st.recentTelemetryWindow
+        : st.latestTelemetry
+        ? [st.latestTelemetry]
+        : [];
+    const ecgSamples = st.aiEcgBuffer.length > 0 ? st.aiEcgBuffer : st.ecgBuffer;
+
+    try {
+      const result = await awsApi.analyzeWithAi(this.getCloudConfig(), {
+        telemetryWindow: windowData,
+        ecgSamplesMv: ecgSamples,
+        ecgSampleRateHz: 250,
+        leadsOff: Boolean(st.latestTelemetry?.leadsOff),
+        profile: st.profile,
+        latestMeasurement: st.measurements[0] ?? null,
+        recentAlerts: st.alerts.slice(0, 30),
+      });
+      st.setAiAnalysis(result);
+      return result;
+    } catch {
+      // Offline preview fallback when running standalone Expo Demo Mode without AWS/Local server
+      const latest = st.latestTelemetry;
+      const bpm = latest?.bpm ?? 74;
+      const spo2 = latest?.spo2 ?? 98.5;
+      const temp = latest?.tempBodyC ?? 36.6;
+      const resting = latest?.posture !== 'ACTIVE';
+
+      let riskScore = 10;
+      let predictedCondition = 'STABLE';
+      const factors: string[] = [];
+
+      if (bpm > 118 && spo2 < 92.5) {
+        riskScore = 91;
+        predictedCondition = 'SHOCK_ANAPHYLAXIS_RISK';
+        factors.push(`Combined tachycardia (${bpm} BPM) and hypoxia (${spo2}%)`);
+      } else if (spo2 < 93) {
+        riskScore = 76;
+        predictedCondition = 'RESPIRATORY_HYPOXIA_RISK';
+        factors.push(`Reduced oxygen saturation (${spo2}%)`);
+      } else if (temp >= 37.8) {
+        riskScore = 68;
+        predictedCondition = 'EARLY_FEBRILE_ONSET';
+        factors.push(`Elevated body temperature (${temp}°C)`);
+      } else if (resting && bpm > 105) {
+        riskScore = 55;
+        predictedCondition = 'EARLY_STRESS_TACHYCARDIA';
+        factors.push(`Elevated resting HR (${bpm} BPM)`);
+      } else if (bpm > 0 && bpm < 50) {
+        riskScore = 62;
+        predictedCondition = 'BRADYCARDIA_RISK';
+        factors.push(`Low heart rate (${bpm} BPM)`);
+      } else {
+        factors.push('Vitals align with personal baseline');
+      }
+
+      if (st.profile.allergies.length > 0) {
+        factors.push(`Allergy profile active: ${st.profile.allergies.join(', ')}`);
+      }
+
+      const riskLevel =
+        riskScore >= 75 ? 'HIGH' : riskScore >= 50 ? 'ELEVATED' : riskScore >= 25 ? 'MODERATE' : 'LOW';
+
+      const offlineResult: AiAnalysisResult = {
+        analyzedAt: new Date().toISOString(),
+        risk: {
+          riskScore,
+          riskLevel,
+          predictedCondition,
+          anomalyScore: Math.round((riskScore / 100) * 100) / 100,
+          probabilities: { [predictedCondition]: 0.85 },
+          topFactors: factors,
+          modelBackend: 'offline-preview',
+        },
+        ecg: {
+          rhythmClass: latest?.leadsOff ? 'LEADS_OFF' : 'NORMAL_SINUS',
+          confidence: latest?.leadsOff ? 1.0 : 0.88,
+          signalQuality: latest?.leadsOff ? 0 : 0.9,
+          probabilities: {},
+          modelBackend: 'offline-preview (connect AWS/Local cloud for full ML models)',
+        },
+        insight: {
+          headline: `${riskLevel} Risk — ${predictedCondition.replace(/_/g, ' ')}`,
+          summary: `Offline preview while cloud is unreachable. Current HR ${bpm} BPM, SpO2 ${spo2}%, Temp ${temp}°C. Connect to AWS Cloud or Local Server in Settings to run the full 3-layer ML + 1D-CNN + Bedrock pipeline.`,
+          recommendations: [
+            'Connect to AWS Cloud or Local Server for full ML deterioration & 1D-CNN ECG analysis.',
+            'Keep sensors securely attached for at least 10 seconds before capturing a strip.',
+          ],
+          provider: 'offline-preview',
+        },
+        disclaimer:
+          'AI wellness & early-risk estimation only — not a certified medical diagnosis. In an emergency, call 112.',
+      };
+      st.setAiAnalysis(offlineResult);
+      return offlineResult;
+    } finally {
+      st.setAiLoading(false);
     }
   }
 

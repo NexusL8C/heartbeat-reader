@@ -9,6 +9,7 @@
   const connectBtn = document.getElementById('connectBtn');
   const printBtn = document.getElementById('printBtn');
   const refreshCloudBtn = document.getElementById('refreshCloudBtn');
+  const runAiBtn = document.getElementById('runAiBtn');
   const statusDot = document.getElementById('statusDot');
   const statusText = document.getElementById('statusText');
   const alertBanner = document.getElementById('alert-banner');
@@ -18,8 +19,11 @@
   // --- ECG Oscilloscope Canvas ---
   const ecgCanvas = document.getElementById('ecgCanvas');
   const ecgCtx = ecgCanvas.getContext('2d');
-  const ECG_LEN = 750; // 3 seconds @ 250 Hz
+  const ECG_LEN = 750; // 3 seconds @ 250 Hz (live display)
+  const AI_ECG_LEN = 2500; // 10 seconds @ 250 Hz (AI rhythm window)
   let ecgBuffer = new Array(ECG_LEN).fill(0);
+  let aiEcgBuffer = [];
+  let telemetryWindow = [];
   let ecgLeadsOff = false;
 
   function drawEcg() {
@@ -133,6 +137,8 @@
 
   // --- Update UI from Live Telemetry ---
   function handleTelemetry(d) {
+    telemetryWindow.push(d);
+    if (telemetryWindow.length > 30) telemetryWindow.shift();
     document.getElementById('val-bpm').textContent = d.bpm ?? '--';
     document.getElementById('sub-bpm').textContent = `PPG ${d.bpmPpg ?? '--'} · ECG ${d.bpmEcg || '--'} · HRV ${d.hrvRmssd || '--'} ms`;
 
@@ -186,11 +192,65 @@
     const samples = d.samplesMv || [];
     if (samples.length) {
       ecgBuffer = ecgBuffer.concat(ecgLeadsOff ? samples.map(() => 0) : samples).slice(-ECG_LEN);
+      if (!ecgLeadsOff) {
+        aiEcgBuffer = aiEcgBuffer.concat(samples).slice(-AI_ECG_LEN);
+      }
     }
     document.getElementById('ecg-status').textContent = ecgLeadsOff
       ? 'LEADS OFF'
       : `${d.sampleRateHz || 250} Hz · 50 Hz Notch`;
     drawEcg();
+  }
+
+  function renderAiResult(res) {
+    if (!res || !res.risk || !res.ecg) return;
+    const scoreEl = document.getElementById('ai-risk-score');
+    scoreEl.textContent = `${res.risk.riskScore} / 100 (${res.risk.riskLevel})`;
+    scoreEl.style.color =
+      res.risk.riskLevel === 'HIGH'
+        ? '#ef4444'
+        : res.risk.riskLevel === 'ELEVATED'
+        ? '#f97316'
+        : res.risk.riskLevel === 'MODERATE'
+        ? '#fbbf24'
+        : '#10b981';
+
+    document.getElementById('ai-risk-cond').textContent = (res.risk.predictedCondition || '').replace(/_/g, ' ');
+    document.getElementById('ai-ecg-class').textContent = (res.ecg.rhythmClass || '--').replace(/_/g, ' ');
+    document.getElementById('ai-ecg-meta').textContent =
+      `Confidence ${Math.round((res.ecg.confidence || 0) * 100)}% · SQI ${Math.round((res.ecg.signalQuality || 0) * 100)}% (${res.ecg.modelBackend || ''})`;
+
+    document.getElementById('ai-headline').textContent = res.insight?.headline || 'Assessment Complete';
+    document.getElementById('ai-summary').textContent = res.insight?.summary || '';
+    const factors = (res.risk.topFactors || []).map((f) => `• ${f}`).join('   ');
+    document.getElementById('ai-factors').textContent = factors ? `Key Drivers: ${factors}` : '';
+    document.getElementById('ai-disclaimer').textContent = res.disclaimer || '';
+  }
+
+  async function runAiAnalysis() {
+    const base = cfg.apiUrl.replace(/\/$/, '');
+    runAiBtn.disabled = true;
+    runAiBtn.textContent = 'Analyzing...';
+    try {
+      const resp = await fetch(`${base}/ai/analyze`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-User-Id': cfg.userId },
+        body: JSON.stringify({
+          telemetryWindow,
+          ecgSamplesMv: aiEcgBuffer.length ? aiEcgBuffer : ecgBuffer,
+          ecgSampleRateHz: 250,
+          leadsOff: ecgLeadsOff,
+        }),
+      });
+      if (resp.ok) {
+        renderAiResult(await resp.json());
+      }
+    } catch {
+      document.getElementById('ai-headline').textContent = 'Could not reach Cloud AI endpoint (/ai/analyze)';
+    } finally {
+      runAiBtn.disabled = false;
+      runAiBtn.textContent = 'Run AI Analysis';
+    }
   }
 
   // --- Cloud REST Fetch (Profile, Body Measurements, Alerts) ---
@@ -254,6 +314,8 @@
         else if (msg.type === 'alert') {
           alertsList.unshift(msg.data);
           renderAlerts();
+        } else if (msg.type === 'ai_insight') {
+          renderAiResult(msg.data);
         }
       } catch {}
     };
@@ -270,6 +332,7 @@
   connectBtn.addEventListener('click', () => connectWs(wsInput.value.trim()));
   refreshCloudBtn.addEventListener('click', loadCloudProfile);
   printBtn.addEventListener('click', () => window.print());
+  if (runAiBtn) runAiBtn.addEventListener('click', runAiAnalysis);
 
   drawEcg();
   loadCloudProfile();

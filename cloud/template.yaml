@@ -15,6 +15,16 @@ Parameters:
     Default: ""
     Description: Optional email address subscribed to critical SNS emergency alerts
 
+  BedrockModelId:
+    Type: String
+    Default: "eu.amazon.nova-lite-v1:0"
+    Description: Amazon Bedrock model ID for Layer 3 clinical context explanations
+  BedrockEnabled:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Enable Amazon Bedrock LLM explanations (falls back cleanly if disabled)
+
 Globals:
   Function:
     Runtime: python3.12
@@ -26,6 +36,7 @@ Globals:
         MEASUREMENTS_TABLE: !Ref MeasurementsTable
         SESSIONS_TABLE: !Ref SessionsTable
         ALERTS_TABLE: !Ref AlertsTable
+        AI_PREDICTIONS_TABLE: !Ref AiPredictionsTable
         CONNECTIONS_TABLE: !Ref WsConnectionsTable
         ECG_BUCKET: !Ref EcgArchiveBucket
         ALERTS_TOPIC_ARN: !Ref CriticalAlertsTopic
@@ -119,6 +130,21 @@ Resources:
         - AttributeName: userId
           KeyType: HASH
         - AttributeName: alertTs
+          KeyType: RANGE
+
+  AiPredictionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: analyzedAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: analyzedAt
           KeyType: RANGE
 
   WsConnectionsTable:
@@ -348,6 +374,48 @@ Resources:
             ApiId: !Ref VitalGuardHttpApi
             Path: /telemetry/batch
             Method: POST
+
+  AiInferenceFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/ai_inference/
+      Handler: app.lambda_handler
+      MemorySize: 1024
+      Timeout: 30
+      Environment:
+        Variables:
+          BEDROCK_ENABLED: !Ref BedrockEnabled
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          AI_MODEL_S3_PREFIX: "models/"
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref MeasurementsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref AlertsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AiPredictionsTable
+        - S3ReadPolicy:
+            BucketName: !Ref EcgArchiveBucket
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: "*"
+      Events:
+        AiAnalyze:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /ai/analyze
+            Method: POST
+        AiHistory:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VitalGuardHttpApi
+            Path: /ai/history
+            Method: GET
 
   WsHandlerFunction:
     Type: AWS::Serverless::Function

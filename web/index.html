@@ -72,6 +72,32 @@
       </div>
     </section>
 
+    <section class="card" style="margin-bottom: 18px; border-color: #1e3a5f;">
+      <div class="section-header">
+        <h2>3-Layer Cloud AI — Early Risk &amp; ECG Rhythm Assessment</h2>
+        <button id="runAiBtn" class="btn">Run AI Analysis</button>
+      </div>
+      <div class="vitals-grid" style="margin-bottom: 12px;">
+        <div class="mini-tile">
+          <div class="k">Early Deterioration Risk</div>
+          <div id="ai-risk-score" class="v">-- / 100</div>
+          <div id="ai-risk-cond" class="card-sub">Press "Run AI Analysis"</div>
+        </div>
+        <div class="mini-tile">
+          <div class="k">ECG Rhythm Classifier</div>
+          <div id="ai-ecg-class" class="v">--</div>
+          <div id="ai-ecg-meta" class="card-sub">1D-CNN ONNX / Rhythm Baseline</div>
+        </div>
+        <div class="mini-tile" style="grid-column: span 2;">
+          <div class="k">Clinical Context Summary</div>
+          <div id="ai-headline" style="font-weight: 800; font-size: 0.92rem; margin-top: 3px;">Awaiting analysis...</div>
+          <div id="ai-summary" class="card-sub" style="margin-top: 4px;">Combines live vital trends, body profile, allergies, incident history, and 10s ECG strip.</div>
+        </div>
+      </div>
+      <div id="ai-factors" class="card-sub"></div>
+      <div id="ai-disclaimer" class="card-sub" style="margin-top: 6px; font-style: italic; font-size: 0.72rem;"></div>
+    </section>
+
     <section class="two-col">
       <div class="card">
         <div class="section-header">

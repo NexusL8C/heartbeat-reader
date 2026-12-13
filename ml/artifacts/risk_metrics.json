@@ -1,0 +1,118 @@
+{
+  "model": "HistGradientBoostingClassifier+IsolationForest",
+  "dataset_source": "synthetic-physiological-bootstrap",
+  "trained_at": "2026-12-13T13:03:12Z",
+  "train_samples": 4480,
+  "test_samples": 1120,
+  "accuracy": 0.9991,
+  "macro_f1": 0.999,
+  "classes": [
+    "STABLE",
+    "EARLY_STRESS_TACHYCARDIA",
+    "EARLY_FEBRILE_ONSET",
+    "RESPIRATORY_HYPOXIA_RISK",
+    "SHOCK_ANAPHYLAXIS_RISK",
+    "BRADYCARDIA_RISK"
+  ],
+  "confusion_matrix": [
+    [
+      320,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      160,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      160,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      160,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      160,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      1,
+      0,
+      159
+    ]
+  ],
+  "classification_report": {
+    "STABLE": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 320.0
+    },
+    "EARLY_STRESS_TACHYCARDIA": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 160.0
+    },
+    "EARLY_FEBRILE_ONSET": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 160.0
+    },
+    "RESPIRATORY_HYPOXIA_RISK": {
+      "precision": 0.9937888198757764,
+      "recall": 1.0,
+      "f1-score": 0.9968847352024922,
+      "support": 160.0
+    },
+    "SHOCK_ANAPHYLAXIS_RISK": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 160.0
+    },
+    "BRADYCARDIA_RISK": {
+      "precision": 1.0,
+      "recall": 0.99375,
+      "f1-score": 0.9968652037617555,
+      "support": 160.0
+    },
+    "accuracy": 0.9991071428571429,
+    "macro avg": {
+      "precision": 0.9989648033126294,
+      "recall": 0.9989583333333334,
+      "f1-score": 0.998958323160708,
+      "support": 1120.0
+    },
+    "weighted avg": {
+      "precision": 0.9991126885536823,
+      "recall": 0.9991071428571429,
+      "f1-score": 0.9991071341377498,
+      "support": 1120.0
+    }
+  }
+}

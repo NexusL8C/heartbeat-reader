@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
+  AiAnalysisResult,
   AlertEvent,
   BodyMeasurement,
   MonitoringSession,
@@ -13,7 +14,8 @@ import {
 } from '../types/health';
 import { DEFAULT_THRESHOLDS, derivePersonalizedThresholds } from '../utils/thresholdDefaults';
 
-const MAX_ECG_BUFFER = 625; // 2.5 seconds at 250 Hz
+const MAX_ECG_BUFFER = 625; // 2.5 seconds at 250 Hz (live display)
+const MAX_AI_ECG_BUFFER = 2500; // 10 seconds at 250 Hz (1D-CNN / rhythm classifier window)
 const MAX_BPM_HISTORY = 45;
 
 export interface RecordingBuffer {
@@ -51,12 +53,17 @@ interface HealthState {
   connectedBleName: string | null;
   demoScenario: SimulatorScenario;
   latestTelemetry: TelemetrySnapshot | null;
+  recentTelemetryWindow: TelemetrySnapshot[];
   ecgBuffer: number[];
+  aiEcgBuffer: number[];
   ecgPaused: boolean;
   bpmHistory: Array<{ time: string; bpm: number }>;
   isRecording: boolean;
   recordingBuf: RecordingBuffer | null;
   activeEmergencyAlert: AlertEvent | null;
+  latestAiAnalysis: AiAnalysisResult | null;
+  aiHistory: AiAnalysisResult[];
+  aiLoading: boolean;
 
   // Actions
   setProfile: (profile: UserProfile) => void;
@@ -86,6 +93,9 @@ interface HealthState {
   stopAndSaveRecording: () => MonitoringSession | null;
   setSessions: (sessions: MonitoringSession[]) => void;
   setAlerts: (alerts: AlertEvent[]) => void;
+  setAiAnalysis: (result: AiAnalysisResult) => void;
+  setAiHistory: (items: AiAnalysisResult[]) => void;
+  setAiLoading: (loading: boolean) => void;
   clearPendingBleQueue: () => void;
 }
 
@@ -153,12 +163,17 @@ export const useHealthStore = create<HealthState>()(
       connectedBleName: null,
       demoScenario: 'NORMAL',
       latestTelemetry: null,
+      recentTelemetryWindow: [],
       ecgBuffer: new Array(300).fill(0),
+      aiEcgBuffer: [],
       ecgPaused: false,
       bpmHistory: [],
       isRecording: false,
       recordingBuf: null,
       activeEmergencyAlert: null,
+      latestAiAnalysis: null,
+      aiHistory: [],
+      aiLoading: false,
 
       setProfile: (profile) => {
         set({ profile });
@@ -238,6 +253,7 @@ export const useHealthStore = create<HealthState>()(
 
           return {
             latestTelemetry: snap,
+            recentTelemetryWindow: [...state.recentTelemetryWindow, snap].slice(-30),
             bpmHistory: nextHistory,
             recordingBuf: nextRec,
             pendingBleTelemetry: nextPendingBle,
@@ -253,13 +269,19 @@ export const useHealthStore = create<HealthState>()(
           const trimmed =
             combined.length > MAX_ECG_BUFFER ? combined.slice(combined.length - MAX_ECG_BUFFER) : combined;
 
+          const aiCombined = leadsOff ? [] : [...state.aiEcgBuffer, ...incoming];
+          const aiTrimmed =
+            aiCombined.length > MAX_AI_ECG_BUFFER
+              ? aiCombined.slice(aiCombined.length - MAX_AI_ECG_BUFFER)
+              : aiCombined;
+
           let nextRec = state.recordingBuf;
           if (state.isRecording && nextRec && !leadsOff) {
             // Store up to ~15 seconds of ECG per session (3750 samples)
             const mergedEcg = [...nextRec.ecgSamples, ...incoming].slice(-3750);
             nextRec = { ...nextRec, ecgSamples: mergedEcg };
           }
-          return { ecgBuffer: trimmed, recordingBuf: nextRec };
+          return { ecgBuffer: trimmed, aiEcgBuffer: aiTrimmed, recordingBuf: nextRec };
         });
       },
 
@@ -356,6 +378,17 @@ export const useHealthStore = create<HealthState>()(
 
       setSessions: (sessions) => set({ sessions }),
       setAlerts: (alerts) => set({ alerts }),
+      setAiAnalysis: (result) =>
+        set((state) => ({
+          latestAiAnalysis: result,
+          aiHistory: [result, ...state.aiHistory.filter((x) => x.analyzedAt !== result.analyzedAt)].slice(0, 25),
+        })),
+      setAiHistory: (aiHistory) =>
+        set({
+          aiHistory,
+          latestAiAnalysis: aiHistory[0] ?? get().latestAiAnalysis,
+        }),
+      setAiLoading: (aiLoading) => set({ aiLoading }),
       clearPendingBleQueue: () => set({ pendingBleTelemetry: [], pendingBleAlerts: [] }),
     }),
     {

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AiInsightsCard } from '../../src/components/AiInsightsCard';
 import { EcgWaveformChart } from '../../src/components/EcgWaveformChart';
 import { TrendMiniChart } from '../../src/components/TrendMiniChart';
 import { VitalCard } from '../../src/components/VitalCard';
@@ -219,6 +220,9 @@ export default function LiveMonitorScreen() {
           </Text>
         </Pressable>
       </View>
+
+      {/* 3-Layer Cloud AI Early Risk & ECG Rhythm Panel */}
+      <AiInsightsCard />
 
       {/* Real-time BPM History Chart */}
       <TrendMiniChart

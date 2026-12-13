@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import {
+  AiAnalysisResult,
   AlertEvent,
   BodyMeasurement,
   MonitoringSession,
@@ -46,7 +47,8 @@ export async function exportClinicalPdfReport(
   latestMeasurement: BodyMeasurement | null,
   session: MonitoringSession | null,
   alerts: AlertEvent[],
-  liveEcgSnapshot: number[]
+  liveEcgSnapshot: number[],
+  aiAnalysis?: AiAnalysisResult | null
 ): Promise<void> {
   const metrics = latestMeasurement ? calculateBodyMetrics(profile, latestMeasurement) : null;
   const ecgData = session?.ecgSamplesMv?.length ? session.ecgSamplesMv : liveEcgSnapshot;
@@ -125,6 +127,21 @@ export async function exportClinicalPdfReport(
           <h2>Single-Lead ECG Waveform Strip (AD8232 + ADS1115, 0.5–40 Hz + 50 Hz Notch)</h2>
           ${buildEcgSvgHtml(ecgData)}
         </div>
+
+        ${
+          aiAnalysis
+            ? `<div class="section">
+                <h2>AI Early-Risk & ECG Rhythm Decision Support</h2>
+                <div class="grid">
+                  <div class="metric"><div class="label">Early Risk Score</div><div class="val">${aiAnalysis.risk.riskScore}/100 (${aiAnalysis.risk.riskLevel})</div></div>
+                  <div class="metric"><div class="label">Predicted Pattern</div><div class="val" style="font-size:14px;">${aiAnalysis.risk.predictedCondition.replace(/_/g, ' ')}</div></div>
+                  <div class="metric"><div class="label">ECG Rhythm Class</div><div class="val" style="font-size:14px;">${aiAnalysis.ecg.rhythmClass.replace(/_/g, ' ')} (${Math.round(aiAnalysis.ecg.confidence * 100)}%)</div></div>
+                </div>
+                <p style="font-size:12px;margin-top:10px;"><strong>${aiAnalysis.insight.headline}:</strong> ${aiAnalysis.insight.summary}</p>
+                <p style="font-size:11px;color:#475569;"><strong>Top Drivers:</strong> ${aiAnalysis.risk.topFactors.join(' · ')}</p>
+              </div>`
+            : ''
+        }
 
         <div class="section">
           <h2>Recent Clinical Alerts</h2>

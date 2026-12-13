@@ -1,0 +1,80 @@
+{
+  "model": "RandomForestEcgRhythmBaseline",
+  "dataset_source": "synthetic-4class-ecg-bootstrap",
+  "trained_at": "2026-12-13T13:03:02Z",
+  "train_samples": 832,
+  "test_samples": 208,
+  "accuracy": 0.9952,
+  "macro_f1": 0.9952,
+  "classes": [
+    "NORMAL_SINUS",
+    "AFIB_IRREGULAR",
+    "PVC_ECTOPIC",
+    "NOISY_ARTIFACT"
+  ],
+  "confusion_matrix": [
+    [
+      51,
+      0,
+      1,
+      0
+    ],
+    [
+      0,
+      52,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      52,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      52
+    ]
+  ],
+  "classification_report": {
+    "NORMAL_SINUS": {
+      "precision": 1.0,
+      "recall": 0.9807692307692307,
+      "f1-score": 0.9902912621359223,
+      "support": 52.0
+    },
+    "AFIB_IRREGULAR": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 52.0
+    },
+    "PVC_ECTOPIC": {
+      "precision": 0.9811320754716981,
+      "recall": 1.0,
+      "f1-score": 0.9904761904761905,
+      "support": 52.0
+    },
+    "NOISY_ARTIFACT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 52.0
+    },
+    "accuracy": 0.9951923076923077,
+    "macro avg": {
+      "precision": 0.9952830188679245,
+      "recall": 0.9951923076923077,
+      "f1-score": 0.9951918631530282,
+      "support": 208.0
+    },
+    "weighted avg": {
+      "precision": 0.9952830188679246,
+      "recall": 0.9951923076923077,
+      "f1-score": 0.9951918631530283,
+      "support": 208.0
+    }
+  }
+}

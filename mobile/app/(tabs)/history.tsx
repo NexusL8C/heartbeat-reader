@@ -11,6 +11,8 @@ export default function HistoryReportsScreen() {
   const sessions = useHealthStore((s) => s.sessions);
   const alerts = useHealthStore((s) => s.alerts);
   const ecgBuffer = useHealthStore((s) => s.ecgBuffer);
+  const latestAiAnalysis = useHealthStore((s) => s.latestAiAnalysis);
+  const aiHistory = useHealthStore((s) => s.aiHistory);
   const acknowledgeAlert = useHealthStore((s) => s.acknowledgeAlert);
 
   const [alertFilter, setAlertFilter] = useState<'ALL' | 'CRITICAL' | 'HIGH'>('ALL');
@@ -24,7 +26,14 @@ export default function HistoryReportsScreen() {
     setBusy(true);
     try {
       const targetSession = sessionIdx !== undefined ? sessions[sessionIdx] : sessions[0] ?? null;
-      await exportClinicalPdfReport(profile, measurements[0] ?? null, targetSession, alerts, ecgBuffer);
+      await exportClinicalPdfReport(
+        profile,
+        measurements[0] ?? null,
+        targetSession,
+        alerts,
+        ecgBuffer,
+        latestAiAnalysis
+      );
     } catch (err: any) {
       Alert.alert('Export Error', err?.message || 'Could not generate PDF report.');
     } finally {
@@ -85,6 +94,32 @@ export default function HistoryReportsScreen() {
               <Pressable style={styles.smallPdfBtn} onPress={() => handleExportPdf(idx)}>
                 <Text style={styles.smallPdfText}>PDF</Text>
               </Pressable>
+            </View>
+          ))
+        )}
+      </View>
+
+      {/* AI Assessments History */}
+      <View style={styles.card}>
+        <Text style={styles.title}>AI Risk & Rhythm Assessments ({aiHistory.length})</Text>
+        {aiHistory.length === 0 ? (
+          <Text style={styles.empty}>
+            No AI analyses yet. Run "Analyze Now" on the Live Monitor tab to record risk & ECG classifications.
+          </Text>
+        ) : (
+          aiHistory.slice(0, 10).map((item) => (
+            <View key={item.analyzedAt} style={styles.sessionItem}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sessionHead}>
+                  {item.risk.riskLevel} Risk ({item.risk.riskScore}/100) · {item.risk.predictedCondition.replace(/_/g, ' ')}
+                </Text>
+                <Text style={styles.sessionStats}>
+                  ECG: {item.ecg.rhythmClass.replace(/_/g, ' ')} ({Math.round(item.ecg.confidence * 100)}%)
+                </Text>
+                <Text style={styles.sessionMeta}>
+                  {new Date(item.analyzedAt).toLocaleString()} · {item.insight.provider}
+                </Text>
+              </View>
             </View>
           ))
         )}

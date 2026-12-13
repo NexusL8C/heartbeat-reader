@@ -148,3 +148,34 @@ def test_auth_register_and_login() -> None:
 
     r3 = client.post("/auth/login", json={"email": "new@vitalguard.ro", "password": "wrong"})
     assert r3.status_code == 401
+
+
+def test_ai_analyze_and_history_endpoints() -> None:
+    import numpy as np
+    from ml.train_ecg_cnn import synthesize_ecg_strip
+
+    hdrs = {"X-User-Id": "demo-user"}
+    strip = synthesize_ecg_strip("AFIB_IRREGULAR", np.random.default_rng(7)).tolist()
+    r = client.post(
+        "/ai/analyze",
+        headers=hdrs,
+        json={
+            "telemetryWindow": [
+                {"timestamp": 1765567200, "bpm": 128, "spo2": 89.2, "hrvRmssd": 12.0, "tempBodyC": 36.2, "activityLevel": 0.04, "posture": "UPRIGHT"},
+                {"timestamp": 1765567230, "bpm": 136, "spo2": 88.0, "hrvRmssd": 10.5, "tempBodyC": 36.1, "activityLevel": 0.04, "posture": "UPRIGHT"},
+            ],
+            "ecgSamplesMv": strip,
+            "ecgSampleRateHz": 250,
+            "leadsOff": False,
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["risk"]["riskLevel"] == "HIGH"
+    assert body["risk"]["predictedCondition"] == "SHOCK_ANAPHYLAXIS_RISK"
+    assert body["ecg"]["rhythmClass"] == "AFIB_IRREGULAR"
+    assert len(body["insight"]["recommendations"]) >= 1
+
+    hist = client.get("/ai/history", headers=hdrs).json()["items"]
+    assert len(hist) >= 1
+    assert hist[0]["risk"]["predictedCondition"] == "SHOCK_ANAPHYLAXIS_RISK"

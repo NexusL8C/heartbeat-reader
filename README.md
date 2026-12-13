@@ -22,7 +22,8 @@ Upgraded Raspberry Pi Zero 2 W wearable/portable health monitor migrating from t
 - **[docs/WIRING_AND_SETUP.md](docs/WIRING_AND_SETUP.md)** — Pin-by-pin wiring table, dual I2C setup (`i2c-1` + `i2c-3`), electrode placement & BlueZ BLE setup.
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Plain-English guide to AWS services (`eu-central-1`), BLE GATT UUIDs, MQTT topics, ECG DSP & Fall FSM.
 - **[firmware/](firmware/)** — Python Raspberry Pi firmware (all 4 sensor drivers, DSP filters, fall detector, alert engine, BLE GATT peripheral, AWS IoT MQTT client, SQLite offline queue, and full multi-scenario simulator).
-- **[cloud/](cloud/)** — Serverless **AWS SAM** backend (`template.yaml` + Python Lambdas for IoT Core, Cognito, API Gateway HTTP/WS, DynamoDB, S3, SNS) **plus** `local_dev_server.py` (FastAPI + SQLite drop-in local mirror).
+- **[cloud/](cloud/)** — Serverless **AWS SAM** backend (`template.yaml` + Python Lambdas for IoT Core, Cognito, API Gateway HTTP/WS, DynamoDB, S3, SNS, and AI Inference with Amazon Bedrock) **plus** `local_dev_server.py` (FastAPI + SQLite drop-in local mirror).
+- **[ml/](ml/)** — **3-Layer Hybrid Medical AI** (`features.py`, `train_risk_model.py`, PyTorch 1D-CNN ONNX `train_ecg_cnn.py`, and `inference.py`) providing early deterioration risk prediction, personalized anomaly scoring, 4-class single-lead ECG rhythm classification, and clinical context explanations.
 - **[mobile/](mobile/)** — **React Native (Expo + TypeScript)** phone app with Live Vitals + ECG Strip, Body Measurements & Health Metrics (BMI, WHtR, US Navy Body Fat %, BMR, Max HR), Personalized Thresholds, 20s Fall/SOS Emergency Countdown + GPS SMS/Call, BLE + AWS + Local transport switching, and Doctor PDF/CSV Report Export.
 - **[web/](web/)** — Companion AWS / Local Cloud live web dashboard (canvas ECG oscilloscope, Chart.js vitals timeline, synced patient body profile, alert table, and print report).
 - **[legacy/](legacy/)** — Original MAX30100 + Firebase proof-of-concept files preserved for reference.
@@ -58,8 +59,8 @@ Scan the QR code with **Expo Go** on Android/iOS (uses built-in Demo Mode, Local
 # Firmware DSP, Fall FSM, Alerts, PPG & BLE packet tests
 .\.venv\Scripts\python.exe -m pytest -v firmware\tests\test_firmware.py
 
-# Cloud REST API & WebSocket integration tests
-.\.venv\Scripts\python.exe -m pytest -v cloud\tests\test_cloud_api.py
+# Cloud REST API, AI Endpoints & WebSocket integration tests
+.\.venv\Scripts\python.exe -m pytest -v ml\tests\test_ai_engine.py cloud\tests\test_cloud_api.py tests\test_end_to_end.py
 
 # Mobile app TypeScript check & Body Metrics / BLE Unpacker tests
 cd mobile
