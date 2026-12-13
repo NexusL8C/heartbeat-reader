@@ -1,6 +1,10 @@
-# VitalGuard — Multi-Sensor IoT Health Monitoring System
+# VitalGuard — Smart Epinephrine Auto-Injector & Multi-Sensor Health Monitoring System
 
-Upgraded Raspberry Pi Zero 2 W wearable/portable health monitor migrating from the original single-sensor Firebase prototype ([legacy/](legacy/)) to a **5-sensor IoT platform** with **Bluetooth Low Energy (BLE)**, **AWS Cloud (eu-central-1)**, a **React Native (Expo) mobile app**, and a **companion AWS Web Dashboard**.
+- **Author:** `[Student Full Name]`
+- **Supervisor(s):** `[Supervisor Name(s)]`
+- **Institution:** Politehnica University of Timișoara — Faculty of Automation and Computers (UPT AC, 2026–2027)
+
+Upgraded Raspberry Pi Zero 2 W wearable/portable health monitor migrating from the original single-sensor Firebase prototype ([legacy/](legacy/)) to a **5-sensor IoT platform** with **Bluetooth Low Energy (BLE)**, **AWS Cloud (eu-central-1)**, **3-Layer Hybrid Medical AI**, a **React Native (Expo) mobile app**, and a **companion AWS Web Dashboard**.
 
 ---
 
@@ -17,10 +21,20 @@ Upgraded Raspberry Pi Zero 2 W wearable/portable health monitor migrating from t
 
 ---
 
-## Project Layout
+## UPT AC BSc Thesis Documentation (`docs/`)
 
+Following the **UPT AC — Ghid pentru lucrarea de licență (2026–2027)** structure, all mandatory academic deliverables live in this repository:
+
+- **[docs/proiect.md](docs/proiect.md)** — Full theme definition, measurable objectives, how AI was used, system/hardware/software architectures, BOM cost estimate & risk matrix.
+- **[docs/literatura.md](docs/literatura.md)** — Literature review with 14 verified peer-reviewed IEEE/MDPI/Nature/JACI/Allergy/PhysioNet papers (real DOIs), comparative matrix & thesis positioning.
+- **[docs/evaluare.md](docs/evaluare.md)** — Quantitative evaluation plan across all 4 UPT dimensions + current automated benchmark results (25 tests & ML metrics).
+- **[docs/plan-bilunar.md](docs/plan-bilunar.md)** — 16-interval bi-weekly schedule (`S1–S32`) with verifiable GitHub deliverables & `F`/`L`/`N` status.
+- **[docs/discord_post.md](docs/discord_post.md)** — Ready-to-post ~1-page UPT Discord summary.
 - **[docs/WIRING_AND_SETUP.md](docs/WIRING_AND_SETUP.md)** — Pin-by-pin wiring table, dual I2C setup (`i2c-1` + `i2c-3`), electrode placement & BlueZ BLE setup.
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Plain-English guide to AWS services (`eu-central-1`), BLE GATT UUIDs, MQTT topics, ECG DSP & Fall FSM.
+- **[docs/diagrams/](docs/diagrams/)** — High-DPI PNG diagrams (`system_architecture.png`, `hardware_wiring_i2c.png`, `closed_loop_logic.png`, `ecg_cnn_training_curves.png`, `ecg_cnn_confusion_matrix.png`).
+
+## Project Layout
 - **[firmware/](firmware/)** — Python Raspberry Pi firmware (all 4 sensor drivers, DSP filters, fall detector, alert engine, BLE GATT peripheral, AWS IoT MQTT client, SQLite offline queue, and full multi-scenario simulator).
 - **[cloud/](cloud/)** — Serverless **AWS SAM** backend (`template.yaml` + Python Lambdas for IoT Core, Cognito, API Gateway HTTP/WS, DynamoDB, S3, SNS, and AI Inference with Amazon Bedrock) **plus** `local_dev_server.py` (FastAPI + SQLite drop-in local mirror).
 - **[ml/](ml/)** — **3-Layer Hybrid Medical AI** (`features.py`, `train_risk_model.py`, PyTorch 1D-CNN ONNX `train_ecg_cnn.py`, and `inference.py`) providing early deterioration risk prediction, personalized anomaly scoring, 4-class single-lead ECG rhythm classification, and clinical context explanations.

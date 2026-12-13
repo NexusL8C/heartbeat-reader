@@ -83,7 +83,7 @@ def _get_engine():
         return _ENGINE
 
     os.makedirs(TMP_MODELS_DIR, exist_ok=True)
-    for fname in ("risk_model.joblib", "ecg_cnn.onnx", "ecg_rhythm_model.joblib"):
+    for fname in ("risk_model.joblib", "ecg_cnn.onnx", "ecg_cnn.onnx.data", "ecg_rhythm_model.joblib"):
         local_path = os.path.join(TMP_MODELS_DIR, fname)
         if not os.path.exists(local_path):
             try:

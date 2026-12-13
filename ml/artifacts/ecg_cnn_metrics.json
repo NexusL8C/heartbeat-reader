@@ -1,0 +1,84 @@
+{
+  "model": "VitalGuardEcgNet-1D-CNN (ONNX)",
+  "dataset_source": "PhysioNet/CinC Challenge 2017 (8,528 single-lead ECG recordings)",
+  "trained_at": "2026-12-13T19:33:10Z",
+  "sample_rate_hz": 250,
+  "window_samples": 2500,
+  "parameters": 326332,
+  "train_samples": 6396,
+  "val_samples": 852,
+  "test_samples": 1280,
+  "accuracy": 0.7773,
+  "macro_f1": 0.6892,
+  "classes": [
+    "NORMAL_SINUS",
+    "AFIB_IRREGULAR",
+    "PVC_ECTOPIC",
+    "NOISY_ARTIFACT"
+  ],
+  "confusion_matrix": [
+    [
+      665,
+      8,
+      71,
+      18
+    ],
+    [
+      4,
+      92,
+      12,
+      5
+    ],
+    [
+      97,
+      40,
+      207,
+      19
+    ],
+    [
+      6,
+      3,
+      2,
+      31
+    ]
+  ],
+  "classification_report": {
+    "NORMAL_SINUS": {
+      "precision": 0.8613989637305699,
+      "recall": 0.8727034120734908,
+      "f1-score": 0.8670143415906127,
+      "support": 762.0
+    },
+    "AFIB_IRREGULAR": {
+      "precision": 0.6433566433566433,
+      "recall": 0.8141592920353983,
+      "f1-score": 0.71875,
+      "support": 113.0
+    },
+    "PVC_ECTOPIC": {
+      "precision": 0.708904109589041,
+      "recall": 0.5702479338842975,
+      "f1-score": 0.6320610687022901,
+      "support": 363.0
+    },
+    "NOISY_ARTIFACT": {
+      "precision": 0.4246575342465753,
+      "recall": 0.7380952380952381,
+      "f1-score": 0.5391304347826087,
+      "support": 42.0
+    },
+    "accuracy": 0.77734375,
+    "macro avg": {
+      "precision": 0.6595793127307074,
+      "recall": 0.7488014690221062,
+      "f1-score": 0.689238961268878,
+      "support": 1280.0
+    },
+    "weighted avg": {
+      "precision": 0.7845727494384165,
+      "recall": 0.77734375,
+      "f1-score": 0.7765354097592561,
+      "support": 1280.0
+    }
+  }
+}

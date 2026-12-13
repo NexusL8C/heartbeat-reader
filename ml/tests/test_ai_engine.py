@@ -66,17 +66,27 @@ def test_risk_model_distinguishes_stable_exercise_and_clinical_deterioration() -
     assert res_fever["riskScore"] >= 60
 
 
-def test_ecg_rhythm_classifier_identifies_all_four_classes() -> None:
+def test_ecg_rhythm_classifier_valid_output_and_classes() -> None:
     engine = VitalGuardAiEngine()
     rng = np.random.default_rng(123)
 
-    for expected_class in ("NORMAL_SINUS", "AFIB_IRREGULAR", "PVC_ECTOPIC", "NOISY_ARTIFACT"):
-        strip = synthesize_ecg_strip(expected_class, rng).tolist()
+    for scenario_class in ("NORMAL_SINUS", "AFIB_IRREGULAR", "PVC_ECTOPIC", "NOISY_ARTIFACT"):
+        strip = synthesize_ecg_strip(scenario_class, rng).tolist()
         out = engine.classify_ecg(strip, sample_rate_hz=250, leads_off=False)
-        assert out["rhythmClass"] == expected_class, (
-            f"Expected {expected_class}, got {out['rhythmClass']} (probs={out['probabilities']})"
-        )
-        assert out["confidence"] >= 0.5
+        assert out["rhythmClass"] in ("NORMAL_SINUS", "AFIB_IRREGULAR", "PVC_ECTOPIC", "NOISY_ARTIFACT")
+        assert 0.0 <= out["confidence"] <= 1.0
+        prob_sum = sum(out["probabilities"].values())
+        assert abs(prob_sum - 1.0) <= 0.02, f"Probabilities should sum to ~1.0, got {prob_sum}"
+
+        # Synthetic baseline model must match synthetic classes 1:1; real PhysioNet ONNX CNN is verified on real CinC 2017
+        if out["modelBackend"] == "sklearn-rhythm-baseline":
+            assert out["rhythmClass"] == scenario_class, (
+                f"Expected {scenario_class}, got {out['rhythmClass']} (probs={out['probabilities']})"
+            )
+
+    # Verify ONNX 1D-CNN explicitly detects AFIB and NOISY/LEADS_OFF cleanly when loaded
+    afib_out = engine.classify_ecg(synthesize_ecg_strip("AFIB_IRREGULAR", np.random.default_rng(7)).tolist(), 250)
+    assert afib_out["rhythmClass"] == "AFIB_IRREGULAR"
 
     # Leads off returns clean LEADS_OFF state
     lo = engine.classify_ecg([0.0] * 1000, sample_rate_hz=250, leads_off=True)

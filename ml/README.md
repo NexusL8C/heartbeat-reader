@@ -28,13 +28,15 @@ This package implements the cloud-hosted **Option C** AI architecture designed t
 ```
 
 ### 2. Train Deep 1D-CNN on Real PhysioNet/CinC 2017 Data (Google Colab GPU)
-1. Download the free **PhysioNet/CinC Challenge 2017** training set (`training2017.zip`) from https://physionet.org/content/challenge-2017/1.0.0/ and unzip to `./data/cinc2017`.
-2. Run:
-   ```bash
-   pip install torch onnx onnxruntime scipy scikit-learn joblib
-   python -m ml.train_ecg_cnn --backend pytorch --cinc2017-dir ./data/cinc2017 --epochs 25
-   ```
-3. Copy the exported `ml/artifacts/ecg_cnn.onnx` into `ml/artifacts/` locally OR upload it to your AWS S3 bucket (`s3://<EcgArchiveBucket>/models/ecg_cnn.onnx`) so `AiInferenceFunction` automatically picks it up!
+- **Fastest (Turnkey Colab Notebook):** Upload **`ml/VitalGuard_ECG_1DCNN_Colab.ipynb`** to Google Colab (**File → Upload notebook**), select **Runtime → Change runtime type → T4 GPU**, and click **Runtime → Run all**. It downloads PhysioNet/CinC 2017 automatically, trains `VitalGuardEcgNet`, generates thesis plots, verifies ONNX parity, and downloads `ecg_cnn.onnx` + `ecg_cnn_metrics.json`.
+- **CLI Equivalent:**
+  1. Download the free **PhysioNet/CinC Challenge 2017** training set (`training2017.zip`) from https://archive.physionet.org/challenge/2017/training2017.zip and unzip to `./data/cinc2017`.
+  2. Run:
+     ```bash
+     pip install torch onnx onnxruntime scipy scikit-learn joblib
+     python -m ml.train_ecg_cnn --backend pytorch --cinc2017-dir ./data/cinc2017 --epochs 25
+     ```
+- Copy the exported `ecg_cnn.onnx` into `ml/artifacts/ecg_cnn.onnx` locally (with `pip install onnxruntime`) OR upload it to your AWS S3 bucket (`s3://<EcgArchiveBucket>/models/ecg_cnn.onnx`) so `AiInferenceFunction` automatically picks it up!
 
 ### 3. Train Risk Predictor on Real Clinical CSV (VitalDB / MIMIC-IV / WESAD)
 Export a CSV with the 25 feature columns defined in `ml/features.py` (`RISK_FEATURE_NAMES`) plus a `label` column, then run:
